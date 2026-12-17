@@ -1,0 +1,18 @@
+# Signing keys: never commit
+*.jks
+*.keystore
+keystore.properties
+
+# Vault backups (encrypted, but personal)
+card-vault-backup-*.json
+
+# Build output
+*.apk
+*.aab
+build/
+.gradle/
+local.properties
+.idea/
+*.iml
+.DS_Store
+Thumbs.db

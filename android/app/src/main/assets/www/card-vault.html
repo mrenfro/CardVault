@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; worker-src 'self'; manifest-src 'self'">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Card Vault">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0f1115">
+<title>Card Vault</title>
+<style>
+:root{--bg:#0f1115;--panel:#181b22;--line:#2a2f3a;--text:#e9ecf1;--muted:#8b93a3;--accent:#5b8cff;--danger:#ff5b6b}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+main{max-width:520px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 24px)}
+h1{font-size:22px;margin:8px 0 16px}
+h2{font-size:17px;margin:28px 0 4px}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:16px}
+.bar h1{margin:0}
+button{font:inherit;border-radius:12px;padding:12px 16px;background:var(--panel);color:var(--text);border:1px solid var(--line);cursor:pointer}
+button:disabled{opacity:.6}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+button.danger{color:var(--danger)}
+button.small{padding:8px 12px;font-size:14px}
+button.block{width:100%;margin-top:12px}
+label{display:block;font-size:13px;color:var(--muted);margin:14px 0 6px}
+input,textarea{width:100%;font:inherit;font-size:16px;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--text)}
+textarea{min-height:70px;resize:vertical}
+.row{display:flex;gap:10px}.row>div{flex:1}
+.msg{color:var(--muted);font-size:14px;margin:8px 0}
+.err{color:var(--danger);font-size:14px;min-height:20px;margin-top:8px}
+.tile{border-radius:16px;padding:18px;margin-bottom:12px;color:#fff;aspect-ratio:1.586;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 6px 20px rgba(0,0,0,.35);cursor:pointer}
+.tile .top{display:flex;justify-content:space-between;font-weight:600}
+.tile .num{font-family:ui-monospace,Menlo,monospace;font-size:20px;letter-spacing:1px}
+.tile .bot{display:flex;justify-content:space-between;font-size:13px;opacity:.9}
+.field{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.field .k{font-size:12px;color:var(--muted)}
+.field .v{font-family:ui-monospace,Menlo,monospace;word-break:break-all}
+.field .v.plain{font-family:inherit;white-space:pre-wrap}
+.btns{display:flex;gap:6px;flex-shrink:0}
+.toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 20px);transform:translateX(-50%);background:#2b3140;padding:10px 16px;border-radius:999px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap}
+.toast.show{opacity:1}
+.empty{text-align:center;color:var(--muted);padding:40px 0}
+.colors{display:flex;gap:10px;flex-wrap:wrap}
+.sw{width:36px;height:36px;border-radius:50%;border:2px solid transparent;padding:0}
+.sw.on{border-color:#fff}
+.lockicon{font-size:48px;text-align:center;margin:40px 0 8px}
+.tabs{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:4px;margin-bottom:14px}
+.tabs button{flex:1;border:0;background:none;padding:10px;border-radius:9px;color:var(--muted)}
+.tabs button.on{background:var(--accent);color:#fff;font-weight:600}
+.item{display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:8px;cursor:pointer}
+.item>div{min-width:0}
+.item .t{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .s{font-size:13px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.av{width:40px;height:40px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-weight:700;color:#fff;flex-shrink:0}
+.pwrow{display:flex;gap:8px}.pwrow input{flex:1;min-width:0}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<div class="toast" id="toast"></div>
+<script>
+'use strict';
+const ITER = 600000;            // PBKDF2-SHA256 iterations (OWASP 2023+ guidance)
+const AUTO_LOCK_MS = 120000;    // lock after 2 min idle
+const CLIP_CLEAR_MS = 30000;    // try to clear clipboard after 30 s
+const REVEAL_MS = 15000;        // re-hide revealed values after 15 s
+const COLORS = ['linear-gradient(135deg,#3a4fd8,#6b8cff)','linear-gradient(135deg,#1f2937,#4b5563)','linear-gradient(135deg,#0f766e,#14b8a6)','linear-gradient(135deg,#9d174d,#f43f5e)','linear-gradient(135deg,#92400e,#f59e0b)','linear-gradient(135deg,#5b21b6,#a78bfa)'];
+
+const enc = new TextEncoder(), dec = new TextDecoder();
+const $ = (s, r = document) => r.querySelector(s);
+const app = $('#app');
+let S = null;          // unlocked session: {key, salt, iter, data}
+let fails = 0, idleT, clipT, toastT;
+let tab = 'cards', query = '';
+// Present only inside the Android app: a private channel to the native side
+// for the clipboard and for saving backups (a WebView can't download files).
+const NATIVE = typeof CardVaultAndroid !== 'undefined' ? CardVaultAndroid : null;
+
+/* ---------- helpers ---------- */
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const rand = n => crypto.getRandomValues(new Uint8Array(n));
+const b64 = u8 => { let s = ''; for (const b of u8) s += String.fromCharCode(b); return btoa(s); };
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const digits = s => String(s || '').replace(/\D/g, '');
+const newId = () => [...rand(8)].map(b => b.toString(16).padStart(2, '0')).join('');
+const colorOf = c => COLORS[(Math.abs(+c.color | 0)) % COLORS.length];
+const err = m => { const e = $('#err'); if (e) e.textContent = m; };
+const busy = (b, t) => { b.disabled = true; b.textContent = t; };
+const persist = () => { try { navigator.storage?.persist?.().catch(() => {}); } catch {} };
+
+function toast(m) {
+  const t = $('#toast'); t.textContent = m; t.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2200);
+}
+function brand(n) {
+  if (/^4/.test(n)) return 'Visa';
+  if (/^(5[1-5]|2(2[2-9]|[3-6]\d|7[01]|720))/.test(n)) return 'Mastercard';
+  if (/^3[47]/.test(n)) return 'Amex';
+  if (/^(6011|65|64[4-9])/.test(n)) return 'Discover';
+  return 'Card';
+}
+function fmt(n) {
+  if (/^3[47]/.test(n)) return [n.slice(0,4), n.slice(4,10), n.slice(10)].filter(Boolean).join(' ');
+  return n.replace(/(.{4})/g, '$1 ').trim();
+}
+function luhn(n) {
+  if (n.length < 12) return false;
+  let s = 0, alt = false;
+  for (let i = n.length - 1; i >= 0; i--) { let d = +n[i]; if (alt) { d *= 2; if (d > 9) d -= 9; } s += d; alt = !alt; }
+  return s % 10 === 0;
+}
+
+/* ---------- storage (IndexedDB) ---------- */
+function idb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('cardvault', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function idbOp(mode, fn) {
+  const db = await idb();
+  return new Promise((res, rej) => {
+    const tx = db.transaction('kv', mode); const req = fn(tx.objectStore('kv'));
+    tx.oncomplete = () => res(req.result); tx.onerror = () => rej(tx.error);
+  });
+}
+const idbGet = k => idbOp('readonly', s => s.get(k));
+const idbSet = (k, v) => idbOp('readwrite', s => s.put(v, k));
+const idbDel = k => idbOp('readwrite', s => s.delete(k));
+
+/* ---------- crypto ---------- */
+async function deriveKey(pw, salt, iter) {
+  const base = await crypto.subtle.importKey('raw', enc.encode(pw), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' },
+    base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function save() {
+  const iv = rand(12);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, S.key, enc.encode(JSON.stringify(S.data))));
+  await idbSet('vault', { v: 1, kdf: 'PBKDF2-SHA256', iter: S.iter, salt: b64(S.salt), iv: b64(iv), ct: b64(ct) });
+}
+async function openVault(pw) {
+  const v = await idbGet('vault');
+  const salt = unb64(v.salt);
+  const key = await deriveKey(pw, salt, v.iter);
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(v.iv) }, key, unb64(v.ct)); // throws if wrong
+  const data = JSON.parse(dec.decode(pt));
+  data.cards = data.cards || []; data.logins = data.logins || [];
+  return { key, salt, iter: v.iter, data };
+}
+
+/* ---------- locking ---------- */
+function bump() { clearTimeout(idleT); if (S) idleT = setTimeout(lock, AUTO_LOCK_MS); }
+function lock() { if (!S) return; S = null; query = ''; clearTimeout(idleT); viewLock(); }
+['pointerdown', 'keydown', 'input'].forEach(e => addEventListener(e, bump, { passive: true }));
+document.addEventListener('visibilitychange', () => { if (document.hidden) lock(); });
+addEventListener('pagehide', lock);
+
+async function copy(text, label) {
+  if (NATIVE) { // Android app: marked sensitive and cleared after 30 s even in the background
+    NATIVE.postMessage(JSON.stringify({ type: 'copy', text: String(text ?? '') }));
+    toast(label + ' copied · clears in 30s');
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(label + ' copied · clears in 30s');
+    clearTimeout(clipT);
+    clipT = setTimeout(() => navigator.clipboard.writeText('').catch(() => {}), CLIP_CLEAR_MS);
+  } catch { toast('Copy failed'); }
+}
+
+/* ---------- views ---------- */
+function viewSetup() {
+  app.innerHTML = `<div class="lockicon">🔐</div><h1 style="text-align:center">Create your vault</h1>
+  <p class="msg">Choose a master password. It encrypts everything stored on this device. <b>There is no recovery</b>: if you forget it, the data cannot be opened.</p>
+  <label>Master password (10+ characters)</label><input id="p1" type="password" autocomplete="new-password">
+  <label>Confirm</label><input id="p2" type="password" autocomplete="new-password">
+  <div class="err" id="err"></div>
+  <button class="primary block" id="go">Create vault</button>
+  <button class="block" id="imp">Restore from backup</button>`;
+  $('#go').onclick = async () => {
+    const a = $('#p1').value, b = $('#p2').value;
+    if (a.length < 10) return err('Use at least 10 characters.');
+    if (a !== b) return err("Passwords don't match.");
+    busy($('#go'), 'Encrypting…');
+    const salt = rand(16);
+    S = { key: await deriveKey(a, salt, ITER), salt, iter: ITER, data: { cards: [], logins: [] } };
+    await save(); persist(); bump(); viewList();
+  };
+  $('#imp').onclick = importBackup;
+}
+
+function viewLock(msg = '') {
+  app.innerHTML = `<div class="lockicon">🔒</div><h1 style="text-align:center">Card Vault</h1>
+  <form id="f"><label>Master password</label><input id="pw" type="password" autocomplete="current-password">
+  <div class="err" id="err">${esc(msg)}</div>
+  <button class="primary block" type="submit" id="go">Unlock</button></form>`;
+  $('#f').onsubmit = async e => {
+    e.preventDefault();
+    const btn = $('#go'); busy(btn, 'Unlocking…');
+    await sleep(Math.min(fails, 10) * 1000); // slow down repeated guesses
+    try {
+      S = await openVault($('#pw').value);
+      fails = 0; persist(); bump(); viewList();
+    } catch {
+      fails++; btn.disabled = false; btn.textContent = 'Unlock'; $('#pw').value = ''; err('Wrong password.');
+    }
+  };
+}
+
+function tile(c) {
+  const n = digits(c.number);
+  return `<div class="tile" data-id="${esc(c.id)}" style="background:${colorOf(c)}">
+    <div class="top"><span>${esc(c.nick || 'Card')}</span><span>${brand(n)}</span></div>
+    <div class="num">•••• ${esc(n.slice(-4))}</div>
+    <div class="bot"><span>${esc(c.name)}</span><span>${esc(c.exp)}</span></div></div>`;
+}
+
+function viewList() {
+  const cards = S.data.cards;
+  app.innerHTML = `<div class="bar"><h1>Vault</h1><div><button class="small" id="set">Settings</button> <button class="small" id="lk">Lock</button></div></div>
+  <div class="tabs"><button data-tab="cards" class="${tab === 'cards' ? 'on' : ''}">Cards (${cards.length})</button><button data-tab="logins" class="${tab === 'logins' ? 'on' : ''}">Logins (${S.data.logins.length})</button></div>
+  ${tab === 'cards'
+    ? (cards.length ? cards.map(tile).join('') : '<div class="empty">No cards yet.</div>') + '<button class="primary block" id="add">+ Add card</button>'
+    : `<input id="q" type="search" placeholder="Search logins" value="${esc(query)}" autocomplete="off" autocapitalize="off" spellcheck="false">
+       <div id="ll" style="margin-top:12px"></div>
+       <button class="primary block" id="add">+ Add login</button>`}`;
+  app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; viewList(); });
+  $('#lk').onclick = lock;
+  $('#set').onclick = viewSettings;
+  if (tab === 'cards') {
+    app.querySelectorAll('.tile').forEach(t => t.onclick = () => viewCard(t.dataset.id));
+    $('#add').onclick = () => viewEdit(null);
+  } else {
+    $('#add').onclick = () => viewLoginEdit(null);
+    $('#q').oninput = e => { query = e.target.value; renderLogins(); };
+    renderLogins();
+  }
+  scrollTo(0, 0);
+}
+
+/* ---------- logins ---------- */
+const avColor = s => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) | 0; return COLORS[Math.abs(h) % COLORS.length]; };
+const safeUrl = u => { try { const x = new URL(/^[a-z][a-z0-9+.-]*:/i.test(u) ? u : 'https://' + u); return /^https?:$/.test(x.protocol) ? x.href : ''; } catch { return ''; } };
+
+function renderLogins() {
+  const q = query.trim().toLowerCase();
+  const list = S.data.logins
+    .filter(l => !q || [l.site, l.user, l.url].some(x => String(x || '').toLowerCase().includes(q)))
+    .sort((a, b) => String(a.site).localeCompare(String(b.site), undefined, { sensitivity: 'base' }));
+  const ll = $('#ll');
+  ll.innerHTML = list.length ? list.map(l => `<div class="item" data-id="${esc(l.id)}">
+      <div class="av" style="background:${avColor(l.site)}">${esc((String(l.site || '?').trim()[0] || '?').toUpperCase())}</div>
+      <div><div class="t">${esc(l.site)}</div><div class="s">${esc(l.user || '—')}</div></div></div>`).join('')
+    : `<div class="empty">${S.data.logins.length ? 'No matches.' : 'No logins yet.'}</div>`;
+  ll.querySelectorAll('.item').forEach(el => el.onclick = () => viewLogin(el.dataset.id));
+}
+
+function genPw(len = 20) {
+  const cs = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*-_=+?';
+  const limit = 256 - (256 % cs.length); // avoid modulo bias
+  let out = '';
+  while (out.length < len) for (const b of rand(len * 2)) { if (b < limit) out += cs[b % cs.length]; if (out.length === len) break; }
+  return out;
+}
+
+function viewLogin(id) {
+  const l = S.data.logins.find(x => x.id === id); if (!l) { tab = 'logins'; return viewList(); }
+  const url = safeUrl(l.url || '');
+  const vals = { user: l.user, pw: l.pw, url: l.url };
+  const labels = { user: 'Username', pw: 'Password', url: 'URL' };
+  app.innerHTML = `<div class="bar"><button class="small" id="back">‹ Back</button><button class="small" id="ed">Edit</button></div>
+  <div class="item" style="cursor:default"><div class="av" style="background:${avColor(l.site)}">${esc((String(l.site || '?').trim()[0] || '?').toUpperCase())}</div>
+    <div><div class="t" style="font-size:18px">${esc(l.site)}</div></div></div>
+  ${fieldRow('Username / email', 'user', l.user)}
+  ${fieldRow('Password', 'pw', l.pw, true)}
+  ${l.url ? `<div class="field"><div style="min-width:0"><div class="k">URL</div><div class="v plain">${esc(l.url)}</div></div>
+    <div class="btns">${url ? '<button class="small" id="open">Open</button>' : ''}<button class="small" data-copy="url">Copy</button></div></div>` : ''}
+  ${l.notes ? `<div class="field"><div><div class="k">Notes</div><div class="v plain">${esc(l.notes)}</div></div></div>` : ''}`;
+  $('#back').onclick = () => { tab = 'logins'; viewList(); };
+  $('#ed').onclick = () => viewLoginEdit(id);
+  if (url) $('#open').onclick = () => window.open(url, '_blank', 'noopener,noreferrer');
+  app.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => copy(vals[b.dataset.copy], labels[b.dataset.copy]));
+  const sb = app.querySelector('[data-show="pw"]');
+  if (sb) sb.onclick = () => {
+    const el = app.querySelector('.v[data-k="pw"]');
+    const hide = () => { el.textContent = '•'.repeat(Math.min(l.pw.length, 12)); sb.textContent = 'Show'; };
+    if (sb.textContent === 'Show') { el.textContent = l.pw; sb.textContent = 'Hide'; setTimeout(() => { if (el.isConnected) hide(); }, REVEAL_MS); }
+    else hide();
+  };
+  scrollTo(0, 0);
+}
+
+function viewLoginEdit(id) {
+  const l = id ? S.data.logins.find(x => x.id === id) : {};
+  const off = 'autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"';
+  app.innerHTML = `<div class="bar"><button class="small" id="cancel">Cancel</button><h1>${id ? 'Edit login' : 'New login'}</h1><span></span></div>
+  <label>Site or app name</label><input id="site" value="${esc(l.site)}" placeholder="e.g. Netflix" autocomplete="off">
+  <label>Website (optional)</label><input id="url" value="${esc(l.url)}" placeholder="netflix.com" inputmode="url" ${off}>
+  <label>Username / email</label><input id="user" value="${esc(l.user)}" ${off}>
+  <label>Password</label>
+  <div class="pwrow"><input id="pw" type="password" value="${esc(l.pw)}" ${off}>
+    <button class="small" id="tog">Show</button><button class="small" id="gen">Generate</button></div>
+  <label>Notes</label><textarea id="notes" autocomplete="off">${esc(l.notes)}</textarea>
+  <div class="err" id="err"></div>
+  <button class="primary block" id="save">Save</button>
+  ${id ? '<button class="danger block" id="del">Delete login</button>' : ''}`;
+  const pw = $('#pw');
+  $('#cancel').onclick = () => id ? viewLogin(id) : (tab = 'logins', viewList());
+  $('#tog').onclick = () => { const show = pw.type === 'password'; pw.type = show ? 'text' : 'password'; $('#tog').textContent = show ? 'Hide' : 'Show'; };
+  $('#gen').onclick = () => {
+    if (pw.value && !confirm('Replace the current password with a new random one?')) return;
+    pw.value = genPw(); pw.type = 'text'; $('#tog').textContent = 'Hide';
+  };
+  $('#save').onclick = async () => {
+    const f = k => $('#' + k).value.trim();
+    if (!f('site')) return err('Give it a name.');
+    if (!f('user') && !pw.value) return err('Add a username or a password.');
+    const rec = { id: id || newId(), site: f('site'), url: f('url'), user: f('user'), pw: pw.value, notes: $('#notes').value, updated: Date.now() };
+    if (id) S.data.logins[S.data.logins.findIndex(x => x.id === id)] = rec; else S.data.logins.push(rec);
+    busy($('#save'), 'Saving…'); await save(); toast('Saved'); viewLogin(rec.id);
+  };
+  if (id) $('#del').onclick = async () => {
+    if (!confirm('Delete this login permanently?')) return;
+    S.data.logins = S.data.logins.filter(x => x.id !== id); await save(); toast('Deleted'); tab = 'logins'; viewList();
+  };
+  scrollTo(0, 0);
+}
+
+function fieldRow(label, key, shown, secret) {
+  if (!shown) return '';
+  return `<div class="field"><div style="min-width:0"><div class="k">${label}</div>
+    <div class="v" data-k="${key}">${secret ? '•'.repeat(Math.min(shown.length, 12)) : esc(shown)}</div></div>
+    <div class="btns">${secret ? `<button class="small" data-show="${key}">Show</button>` : ''}<button class="small" data-copy="${key}">Copy</button></div></div>`;
+}
+
+function viewCard(id) {
+  const c = S.data.cards.find(x => x.id === id); if (!c) return viewList();
+  const n = digits(c.number);
+  const vals = { num: n, exp: c.exp, cvv: c.cvv, name: c.name, zip: c.zip, phone: c.phone };
+  const shown = { num: fmt(n), cvv: c.cvv };
+  const labels = { num: 'Number', exp: 'Expiry', cvv: 'CVV', name: 'Name', zip: 'ZIP', phone: 'Phone' };
+  app.innerHTML = `<div class="bar"><button class="small" id="back">‹ Back</button><button class="small" id="ed">Edit</button></div>
+  ${tile(c)}
+  ${fieldRow('Card number', 'num', fmt(n), true)}
+  ${fieldRow('Expiry', 'exp', c.exp)}
+  ${fieldRow('Security code', 'cvv', c.cvv, true)}
+  ${fieldRow('Name on card', 'name', c.name)}
+  ${fieldRow('Billing ZIP', 'zip', c.zip)}
+  ${fieldRow('Issuer phone', 'phone', c.phone)}
+  ${c.notes ? `<div class="field"><div><div class="k">Notes</div><div class="v plain">${esc(c.notes)}</div></div></div>` : ''}`;
+  $('#back').onclick = viewList;
+  $('#ed').onclick = () => viewEdit(id);
+  app.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => copy(vals[b.dataset.copy], labels[b.dataset.copy]));
+  app.querySelectorAll('[data-show]').forEach(b => b.onclick = () => {
+    const k = b.dataset.show, el = app.querySelector(`.v[data-k="${k}"]`);
+    const hide = () => { el.textContent = '•'.repeat(Math.min(shown[k].length, 12)); b.textContent = 'Show'; };
+    if (b.textContent === 'Show') { el.textContent = shown[k]; b.textContent = 'Hide'; setTimeout(() => { if (el.isConnected) hide(); }, REVEAL_MS); }
+    else hide();
+  });
+  scrollTo(0, 0);
+}
+
+function viewEdit(id) {
+  const c = id ? S.data.cards.find(x => x.id === id) : { color: S.data.cards.length % COLORS.length };
+  let color = +c.color | 0;
+  app.innerHTML = `<div class="bar"><button class="small" id="cancel">Cancel</button><h1>${id ? 'Edit card' : 'New card'}</h1><span></span></div>
+  <label>Nickname</label><input id="nick" value="${esc(c.nick)}" placeholder="e.g. Chase Sapphire" autocomplete="off">
+  <label>Card number</label><input id="number" value="${esc(fmt(digits(c.number)))}" inputmode="numeric" autocomplete="off" placeholder="1234 5678 9012 3456">
+  <div class="row"><div><label>Expiry (MM/YY)</label><input id="exp" value="${esc(c.exp)}" inputmode="numeric" autocomplete="off" placeholder="08/29"></div>
+  <div><label>Security code</label><input id="cvv" value="${esc(c.cvv)}" inputmode="numeric" autocomplete="off" maxlength="4"></div></div>
+  <label>Name on card</label><input id="name" value="${esc(c.name)}" autocomplete="off">
+  <div class="row"><div><label>Billing ZIP</label><input id="zip" value="${esc(c.zip)}" autocomplete="off"></div>
+  <div><label>Issuer phone</label><input id="phone" value="${esc(c.phone)}" inputmode="tel" autocomplete="off"></div></div>
+  <label>Notes</label><textarea id="notes" autocomplete="off">${esc(c.notes)}</textarea>
+  <label>Color</label><div class="colors">${COLORS.map((g, i) => `<button class="sw${i === color ? ' on' : ''}" data-c="${i}" style="background:${g}" aria-label="Color ${i + 1}"></button>`).join('')}</div>
+  <div class="err" id="err"></div>
+  <button class="primary block" id="save">Save</button>
+  ${id ? '<button class="danger block" id="del">Delete card</button>' : ''}`;
+  $('#cancel').onclick = () => id ? viewCard(id) : viewList();
+  app.querySelectorAll('.sw').forEach(b => b.onclick = () => {
+    color = +b.dataset.c; app.querySelectorAll('.sw').forEach(x => x.classList.toggle('on', x === b));
+  });
+  $('#number').oninput = e => { e.target.value = fmt(digits(e.target.value).slice(0, 19)); };
+  $('#exp').oninput = e => { const d = digits(e.target.value).slice(0, 4); e.target.value = d.length > 2 ? d.slice(0, 2) + '/' + d.slice(2) : d; };
+  $('#cvv').oninput = e => { e.target.value = digits(e.target.value).slice(0, 4); };
+  $('#save').onclick = async () => {
+    const f = k => $('#' + k).value.trim();
+    const n = digits(f('number'));
+    if (n.length < 12 || n.length > 19) return err('Card number should be 12–19 digits.');
+    if (f('exp') && !/^(0[1-9]|1[0-2])\/\d{2}$/.test(f('exp'))) return err('Expiry should look like MM/YY.');
+    if (!luhn(n) && !confirm("That card number doesn't pass the checksum. It may contain a typo. Save anyway?")) return;
+    const card = { id: id || newId(), nick: f('nick'), number: n, exp: f('exp'), cvv: f('cvv'), name: f('name'), zip: f('zip'), phone: f('phone'), notes: $('#notes').value, color };
+    if (id) S.data.cards[S.data.cards.findIndex(x => x.id === id)] = card; else S.data.cards.push(card);
+    busy($('#save'), 'Saving…'); await save(); toast('Saved'); viewCard(card.id);
+  };
+  if (id) $('#del').onclick = async () => {
+    if (!confirm('Delete this card permanently?')) return;
+    S.data.cards = S.data.cards.filter(x => x.id !== id); await save(); toast('Deleted'); viewList();
+  };
+  scrollTo(0, 0);
+}
+
+function viewSettings() {
+  app.innerHTML = `<div class="bar"><button class="small" id="back">‹ Back</button><h1>Settings</h1><span></span></div>
+  <h2>Change master password</h2>
+  <label>Current password</label><input id="cur" type="password" autocomplete="current-password">
+  <label>New password (10+ characters)</label><input id="n1" type="password" autocomplete="new-password">
+  <label>Confirm new password</label><input id="n2" type="password" autocomplete="new-password">
+  <div class="err" id="err"></div>
+  <button class="primary block" id="chg">Change password</button>
+  <h2>Backup</h2>
+  <p class="msg">Backups stay encrypted with the master password that was active when you made them. Keep a copy offline, such as on a USB drive or your own computer.</p>
+  <button class="block" id="exp">Export encrypted backup</button>
+  <button class="block" id="imp">Restore from backup</button>
+  <h2>Security</h2>
+  <p class="msg">The vault locks after 2 minutes of inactivity and whenever you leave the app. Encryption: AES-256-GCM with a key derived by PBKDF2-SHA256 (${ITER.toLocaleString()} iterations). Nothing is sent over the network.</p>
+  <button class="danger block" id="wipe">Erase vault on this device</button>`;
+  $('#back').onclick = viewList;
+  $('#chg').onclick = async () => {
+    const cur = $('#cur').value, a = $('#n1').value, b = $('#n2').value;
+    if (a.length < 10) return err('Use at least 10 characters.');
+    if (a !== b) return err("New passwords don't match.");
+    busy($('#chg'), 'Working…');
+    try { await openVault(cur); } catch { $('#chg').disabled = false; $('#chg').textContent = 'Change password'; return err('Current password is wrong.'); }
+    const salt = rand(16);
+    S.key = await deriveKey(a, salt, ITER); S.salt = salt; S.iter = ITER;
+    await save(); toast('Password changed'); viewSettings();
+    err('Done. Export a new backup, since older backups still use the old password.');
+  };
+  $('#exp').onclick = async () => {
+    const v = await idbGet('vault');
+    const name = `card-vault-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    if (NATIVE) { NATIVE.postMessage(JSON.stringify({ type: 'save', name, data: JSON.stringify(v) })); return; }
+    const url = URL.createObjectURL(new Blob([JSON.stringify(v)], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = `card-vault-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  };
+  $('#imp').onclick = importBackup;
+  $('#wipe').onclick = async () => {
+    if (prompt('This erases every card and login on this device. Type DELETE to confirm.') !== 'DELETE') return;
+    await idbDel('vault'); S = null; clearTimeout(idleT); viewSetup(); toast('Vault erased');
+  };
+  scrollTo(0, 0);
+}
+
+function importBackup() {
+  const i = document.createElement('input');
+  i.type = 'file'; i.accept = 'application/json,.json';
+  i.onchange = async () => {
+    const f = i.files[0]; if (!f) return;
+    try {
+      const v = JSON.parse(await f.text());
+      if (!v || v.v !== 1 || typeof v.salt !== 'string' || typeof v.iv !== 'string' || typeof v.ct !== 'string' || !(v.iter >= 100000)) throw 0;
+      unb64(v.salt); unb64(v.iv); unb64(v.ct);
+      if (await idbGet('vault') && !confirm('Replace the vault on this device with this backup?')) return;
+      await idbSet('vault', { v: 1, kdf: 'PBKDF2-SHA256', iter: v.iter | 0, salt: v.salt, iv: v.iv, ct: v.ct });
+      S = null; clearTimeout(idleT);
+      viewLock('Backup restored. Enter the password it was made with.');
+    } catch { toast('Not a valid Card Vault backup'); }
+  };
+  i.click();
+}
+
+/* ---------- start ---------- */
+(async () => {
+  if (!window.isSecureContext || !window.crypto?.subtle) {
+    app.innerHTML = '<h1>Open via localhost</h1><p class="msg">This address isn\'t a secure page, so the browser blocks encryption. If the web server runs on this phone, open <b>http://localhost:PORT/card-vault.html</b> instead of the Wi-Fi IP. Otherwise use https://.</p>';
+    return;
+  }
+  // Cache the app on the device so it opens with no server and no network.
+  if ('serviceWorker' in navigator && !NATIVE) navigator.serviceWorker.register('sw.js').catch(() => {});
+  try { (await idbGet('vault')) ? viewLock() : viewSetup(); }
+  catch { app.innerHTML = '<h1>Storage unavailable</h1><p class="msg">This browser blocked local storage. Private browsing mode can cause this.</p>'; }
+})();
+</script>
+</body>
+</html>
